@@ -519,7 +519,7 @@ function draw(top){document.documentElement.classList.toggle('pink',pink());S.la
  if(!R.debts)h=h.replace(/ills(,| and) loans( and planned| are|\.|)/g,(m,a,b)=>'ills'+b);
  P.innerHTML=h;if(!top)P.querySelector('main').scrollTop=sc}
  if(S.locked||S.wait||!R)P.innerHTML=h;
- localise();if(!S.locked&&R){if(top)moveIn();pop(1)}}
+ localise();if(!S.locked&&R){if(top)moveIn();pop(1)}trail()}
 let TO=null;
 function toast(t,plain){TO={t,plain,end:Date.now()+6000};pop()}
 function pop(again){const x=P.querySelector('#toast');clearTimeout(timer);if(!x||!TO||Date.now()>TO.end)return;x.innerHTML=`<span></span>${TO.plain?'':'<button data-do="undo">Undo</button>'}`;x.firstChild.textContent=TO.t;localise(x);x.firstChild.textContent=x.firstChild.textContent.replace(/ €/g,'\u00a0€');if(again)x.style.animation='none';x.hidden=false;timer=setTimeout(()=>{x.hidden=true;TO=null},TO.end-Date.now())}
@@ -589,7 +589,7 @@ leave(){go('leave')},forget(){localStorage.removeItem('budget');L=null;lock()},
 setplan(k){const mi=+S.arg,due=k[0]==='='?billsOf(mi).find(x=>x[0]===k.slice(1)):null,v=due?due[2]:planOf(mi)[k],c=due?due[1]:k;openPad({kind:'plan',key:c,mi,plan:v,str:v.toFixed(2),title:c})},
 saveplan(){const p=S.pad,v=+p.str,df=Math.round((v-p.plan)*100)/100,rows=[];for(let i=p.mi;i<=(p.all?11:p.mi);i++)rows.push({m:i+1,c:p.key,a:df,n:'Changed in the app'});change({op:'plan',rows},{op:'unplan',rows});hist.length=0;S.tab='plan';S.arg=p.mi;S.pad=null;draw(1);toast('Plan changed: '+p.title+' '+e(v))},
 unbig(i){const x=R.extras[i],rows=[{m:x.m,c:x.c,a:x.a,n:x.n}];change({op:'unplan',rows},{op:'plan',rows});draw();toast((x.n||'Bigger purchase')+' removed')},
-go(t){S.split=S.pick=null;if(t!=='check')S.missing=null;if(t==='big')return openPad({kind:'big',mi:S.tab==='plan'?+S.arg:M().mi,title:'Plan a bigger purchase'});if(t==='afford')return openPad({kind:'afford',title:'Can I afford this?'});const [k,a]=t.split(':');if(root.includes(k))hist.length=0;go(k,a??null)},
+go(t){S.split=S.pick=null;if(t!=='check')S.missing=null;if(t==='big')return openPad({kind:'big',mi:S.tab==='plan'?+S.arg:M().mi,title:'Plan a bigger purchase'});if(t==='afford')return openPad({kind:'afford',title:'Can I afford this?'});const [k,a]=t.split(':');if(root.includes(k)){hist.length=0;if(k==='today'||k===S.tab&&!S.pad){TO=null;S.tab=k;S.arg=S.pad=null;return draw(1)}}go(k,a??null)},
 back(){const h=hist.pop()||['today',null,null];[S.tab,S.arg,S.pad]=h;draw(1)},
 keep(v){G={gap:+v,checked:+v?'':iso(S.day)};saveG();hist.length=0;S.tab='today';draw(1)},
 more(){const p=S.pad;S.split={d:p.d,w:p.w,lines:[{c:p.c,a:+p.str,n:p.n}]};go('add')},next(){S.pick=null;go('add')},
@@ -620,6 +620,12 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-do]');if
 document.addEventListener('input',ev=>{const t=ev.target;if(t.id==='note')S.pad.n=t.value;if(t.id==='date'&&t.value){S.pad.d=rel(t.value);draw()}if(t.id==='extra'){S.extra=+t.value;const a=debt(0),b=debt(S.extra);document.getElementById('xv').textContent=S.extra+' €';document.getElementById('dOut').textContent=b.end;document.getElementById('dTx').textContent=debtTx(a,b)}if(t.id.startsWith('acc')){S.acc[+t.id[3]]=t.value;const q=document.getElementById('diff');q.innerHTML=diff();localise(q)}});
 document.addEventListener('keydown',ev=>{if(S.tab!=='pad'||S.locked||S.pad.kind==='pay'&&!S.pad.edit||ev.target.matches('input'))return;if(/^[0-9.,]$/.test(ev.key))A.key(ev.key===','?'.':ev.key);else if(ev.key==='Backspace')A.key('del')});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// The phone's own back button. The browser keeps one step for every step inside the app, so back closes the open screen
+// and leaves only from the first one. Steps are added on taps only, because Chrome skips the ones a page adds by itself
+let at=history.state?.i||0,going=0;
+const steps=()=>S.locked||S.wait||!R?0:hist.length+((hist.length?hist[0][0]!=='today'||hist[0][2]:S.tab!=='today'||S.pad)?1:0);
+function trail(){if(going)return;const n=steps();if(n<at){going=1;history.go(n-at);setTimeout(()=>{if(going){going=0;at=n}},1000)}else while(at<n)history.pushState({i:++at},'')}
+addEventListener('popstate',ev=>{const own=going;going=1;at=ev.state?.i||0;if(!own)while(steps()>at)A.back();going=0;trail()});
 S.lang=L?.lang;draw(1);auto();
 
 }
