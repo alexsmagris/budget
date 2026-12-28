@@ -67,6 +67,12 @@ const skull=h=>`<svg class="skull" width="${h}" height="${h}" viewBox="0 0 40 40
 function bosses(){const D=R.debts,l=[['Credit line',D.line],...D.loans,[D.later[0]?.name,D.later[0]]].filter(x=>x[1]?.start>0);if(pink()||!l.length)return'';const now=l.find(x=>x[1].left>.01);
  return `<div class="card"><h3>Raid bosses</h3><p class="m">A full bar is what you owed at New Year.</p>${l.map(x=>{const p=Math.max(0,Math.min(1,x[1].left/x[1].start)),dead=x[1].left<=.01;return `<div class="sec boss-row">${skull(34)}<div><div class="sp"><span class="b">${x[0]}</span><span class="b">${dead?'Defeated':e(x[1].left)}</span></div><div class="hp"><i style="width:${p*100}%"></i></div><span class="m">${dead?'Rest in peace':(p>.995&&p<1?'99':Math.round(p*100))+'% health'+(x===now?', attack this one first':'')}</span></div></div>`}).join('')}</div>`}
 const heart=h=>`<svg width="${h}" height="${h}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C5 15.500 2 12 2 8a5 5 0 0 1 10-1.500A5 5 0 0 1 22 8c0 4-3 7.500-10 13z"/></svg>`;
+const paidFx=c=>fx(/^(Loan|If possible)$/.test(R.cats.find(x=>x.n===c)?.t)?'boss':'quest');
+// Taken by the bank itself: the money is held until then, and one tap afterwards confirms it
+const isAuto=x=>(R.auto||[]).includes(x[0]);
+// The newest emailed bill, when it belongs to the running month
+const billOf=id=>{const b=(R.bills||[]).find(x=>x.c===id);return b&&b.due.slice(0,7)===R.year+'-'+String(M().mi+1).padStart(2,'0')&&/^https:\/\//.test(b.u)?b:null};
+const oddBill=(b,plan)=>plan&&b.a>plan*1.5&&b.a-plan>5;
 function fx(kind){if(calm())return;document.querySelector('.fx')?.remove();const b=document.createElement('div');b.className='fx';b.setAttribute('aria-hidden','true');document.body.append(b);
  const W=innerWidth,H=innerHeight,put=(html,x,y,frames,o)=>{const n=document.createElement('i');n.innerHTML=html;n.style.left=x+'px';n.style.top=y+'px';b.append(n);n.animate(frames,{fill:'both',...o});return n};
  if(kind==='love'){for(let i=0;i<11;i++){const x=W*(.06+.088*i),s=16+i*7%19,w=(i%2?1:-1)*(14+i*5%16),up=H*(.3+i*3%7*.06);put(heart(s),x,H*.62,[{transform:'translate(0,0) scale(.3)',opacity:0},{transform:`translate(${w}px,${-up*.35}px) scale(1)`,opacity:.95,offset:.3},{transform:`translate(${-w}px,${-up*.7}px)`,opacity:.8,offset:.7},{transform:`translate(${w}px,${-up}px) scale(.9)`,opacity:0}],{duration:2300,delay:i*4%11*90,easing:'ease-out'})}
@@ -104,6 +110,9 @@ const LV={
 "Boss hit":"Trāpījums bosam",
 "Help":"Palīdzība",
 "How to use the app and the sheet":"Kā lietot lietotni un tabulu",
+"Automatic":"Automātiski",
+"Did it go out?":"Vai noņemts?",
+"Yes":"Jā",
 "Vibration":"Vibrācija",
 "On":"Ieslēgta",
 "Off":"Izslēgta",
@@ -463,7 +472,7 @@ const ic=(k,s=24,w=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill
 const dancer=h=>`<svg class="dancer" height="${h}" viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke-width="4.500"><path d="M53 55C32 46 34 18 55 9M67 55C88 46 86 18 65 9"/><path d="M59 96L60 176"  stroke-width="6"/><path d="M62 96L88 124L62 141" stroke-width="5.500"/><path d="M60 176v16" stroke-width="4"/></g><g fill="currentColor" stroke="none"><circle cx="60" cy="35" r="8"/><circle cx="60" cy="24.500" r="4.500"/><path d="M58 40h4l1 11 5 2-4 28h-8l-4-28 5-2z"/><path d="M55 79C32 77 10 86 3 95c14 5 100 5 114 0-7-9-29-18-52-16z" opacity=".55"/><path d="M55 79C38 78 24 83 17 89c12 4 74 4 86 0-7-6-21-11-38-10z"/></g><path d="M54 168l12 6M66 168l-12 6" stroke-width="1.800"/></svg>`;
 const V={
 today(){const t=tight(),u=used();const w=Object.keys(M().plan).map(c=>[c,cat(c)]).filter(x=>x[1].st!=='ok');
- const wait=inc.filter(x=>!isDone(x[0])&&x[3]<=S.day),due=M().dues.filter(x=>!isDone(x[0])&&x[2]&&!x[5].poss&&x[3]<=S.day+3).sort((a,b)=>a[3]-b[3]);
+ const wait=inc.filter(x=>!isDone(x[0])&&x[3]<=S.day),due=M().dues.filter(x=>!isDone(x[0])&&x[2]&&!x[5].poss&&x[3]<=S.day+(isAuto(x)?-1:3)).sort((a,b)=>a[3]-b[3]);
  const y=today(),due2=wait.reduce((n,x)=>n+x[2],0);
  return `${note()}${S.early?`<div class="card gap"><p class="b">The year starts on 1 January.</p><p class="m">What you enter before that is saved with the date 1 January.</p></div>`:''}${G.gap?`<button class="card gap" data-do="go:check"><span class="b">Bank and app differ by ${e(Math.abs(G.gap))}</span><br><span class="m">${G.gap>0?'Something was spent but not entered.':'The bank has more than expected.'} Tap to sort it out.</span></button>`:''}<div class="card hero">${pink()?dancer(84):''}<p class="b">${t.per<0?'Short before '+dt(t.d):wait.length?'You can spend today, once your money is in':'You can spend today'}</p><p class="num big ${t.per<0?'bad':''}" style="margin:8px 0">${e(t.per<0?t.total:Math.max(0,y.left))}</p>
  ${t.per<0?`<p class="m">${t.what} comes on ${dt(t.d)}. Until then, move a payment or hold back.</p>`:`<div class="sum"><p class="sp"><span>Each day</span><span>${e(y.day)}</span></p>${Math.abs(y.carry)>=.005?`<p class="sp"><span>${y.carry>0?'Left over from earlier days':'Spent ahead on earlier days'}</span><span class="b">${y.carry>0?'+':'−'}${e(Math.abs(y.carry))}</span></p>`:''}${y.now?`<p class="sp"><span>Spent today</span><span>−${e(y.now)}</span></p>`:''}</div>${y.left<0?`<p class="b" style="margin-top:8px">You are ${e(-y.left)} over. ${y.back?`Back in plus on ${dt(y.back)}.`:''}</p>`:''}<p class="m" style="margin-top:8px">${e(t.total)} has to last until ${t.what} on ${dt(t.d)}. Unpaid bills are already taken off.${wait.length?` This counts the ${f(due2)} due today, so confirm it below.`:''}</p>`}
@@ -532,8 +541,12 @@ family(){const yr=S.arg!=='month',{r,who}=family(yr),all=who.reduce((t,w)=>t+w.a
 check(){return `<div class="card"><p>The app expects <b>${e(bal())}</b> across your accounts.</p><p class="m" style="margin-top:4px">Type what the bank shows, once a week.</p></div><div class="card">${R.accounts.map((n,i)=>`<label class="b" for="acc${i}">${n}</label><input class="field" style="margin:6px 0 14px" id="acc${i}" inputmode="decimal" placeholder="0.00" value="${esc(S.acc[i])}">`).join('')}<div id="diff">${diff()}</div></div>`}
 };
 const near=x=>{const n=x[3]-S.day;return n<0?['late',-n===1?'1 day late':-n+' days late']:n===0?['now','Today']:n<=3?['soon',n===1?'Tomorrow':'In '+n+' days']:['far','In '+n+' days']};
-const dueRow=x=>{const [k,w]=x[5].poss?['far','If possible']:near(x);return `<div class="due ${k}"><div><p class="b" ${x[5].big?'data-raw':''}>${esc(x[1])}</p><p>${x[2]?e(x[2])+', ':''}${dt(x[3])}</p></div><div class="end"><span class="pill">${w}</span><button class="btn s ${k==='far'?'q':''}" data-do="pay:${esc(x[0])}">Pay</button></div></div>`};
-function payCard(){return R.bank?`<a class="btn" data-do="opened" href="intent://${R.bankLink||''}#Intent;scheme=https;package=${R.bank};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id='+R.bank)};end">Open the ${esc(R.bankName)} app</a>`:'<div class="card"><h3>How you pay</h3><p class="m">Pay it in your bank, then mark it here.</p></div>'}
+const dueRow=x=>{if(isAuto(x)){const late=x[3]<S.day;return `<div class="due ${late?'now':'far'}"><div><p class="b">${esc(x[1])}</p><p>${e(x[2])}, ${dt(x[3])}</p></div><div class="end"><span class="pill">${late?'Did it go out?':'Automatic'}</span>${late?`<button class="btn s" data-do="auto:${esc(x[0])}">Yes</button>`:''}</div></div>`}const [k,w]=x[5].poss?['far','If possible']:near(x);return `<div class="due ${k}"><div><p class="b" ${x[5].big?'data-raw':''}>${esc(x[1])}</p><p>${x[2]?e(x[2])+', ':''}${dt(x[3])}</p></div><div class="end"><span class="pill">${w}</span><button class="btn s ${k==='far'?'q':''}" data-do="pay:${esc(x[0])}">Pay</button></div></div>`};
+function payCard(p){const b=billOf(p.id);
+ if(b&&oddBill(b,p.plan))return `<div class="card gap"><h3>This bill is much higher</h3><p>${esc(b.n)} asks for ${e(b.a)}, the plan says ${e(p.plan)}. Open the bill in your email and check it before you pay.</p></div>`;
+ if(b)return `<div class="card"><h3>Newest bill from ${esc(b.n)}</h3><p>${e(b.a)}, due ${dt(rel(b.due))}</p><p class="m" data-raw>${esc(b.from)}</p></div><a class="btn" data-do="opened" href="${esc(b.u)}" target="_blank" rel="noopener noreferrer">Open the payment page</a>`;
+ if(R.bills&&R.emailed?.includes(p.id))return `<div class="card"><h3>No bill for ${M().name} yet</h3><p class="m">The payment link shows here once the bill is in your email.</p></div>`;
+ return R.bank?`<a class="btn" data-do="opened" href="intent://${R.bankLink||''}#Intent;scheme=https;package=${R.bank};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id='+R.bank)};end">Open the ${esc(R.bankName)} app</a>`:'<div class="card"><h3>How you pay</h3><p class="m">Pay it in your bank, then mark it here.</p></div>'}
 function diff(){const v=S.acc.map(x=>parseFloat(x.replace(',','.'))||0);if(!S.acc.some(Boolean))return '<p class="m">The difference shows here.</p>';const d=bal()-v[0]-v[1];return Math.abs(d)<.01?'<p class="b">It matches. Nothing is missing.</p><button class="btn" style="margin-top:12px" data-do="keep:0">Done</button>':`<p class="b">${d>0?`${e(d)} was spent but not entered.`:`${e(-d)} more in the bank than expected.`}</p>${d>0?`<button class="btn" style="margin-top:12px" data-do="miss:${d.toFixed(2)}">Add the missing amount</button>`:'<p class="m">An income or a wrong entry is the usual reason.</p>'}<button class="btn q" style="margin-top:10px" data-do="keep:${d.toFixed(2)}">Remind me on Today</button>`}
 function afford(v){if(!v)return '<p class="b">Type the price</p><p class="m">You see at once what it does to your days.</p>';const t=tight(v),n=need();if(t.per>=n)return `<p class="b">Yes, it fits</p><p class="m">You keep ${e(t.per)} a day until ${dt(t.d)}. Your plan needs about ${f(n)}.</p>`;
  let when=null;for(const k of flows().filter(x=>x.i).map(x=>x.d).sort((a,b)=>a-b)){const z=tight(v,k);if(z&&z.per>=n){when=[k,z];break}}
@@ -632,9 +645,10 @@ keep(v){G={gap:+v,checked:+v?'':iso(S.day)};saveG();hist.length=0;S.tab='today';
 more(){const p=S.pad;S.split={d:p.d,w:p.w,lines:[{c:p.c,a:+p.str,n:p.n}]};go('add')},next(){S.pick=null;go('add')},
 pick(i){S.pick=+i;go('add')},line(i){openPad({kind:'line',i:+i,str:S.split.lines[i].a.toFixed(2),title:S.split.lines[i].c||'Amount'})},
 unline(){S.split.lines.splice(S.pad.i,1);if(!S.split.lines.length){S.split=null;A.go('add')}else toSplit()},
+auto(id){const x=M().dues.find(y=>y[0]===id);put([{k:uid(),d:iso(x[3]),c:x[4]||x[1],a:x[2],n:'',w:0}]);draw();toast(`${x[1]} paid, ${e(x[2])}`);paidFx(x[4]||x[1])},
 saveall(){const l=S.split.lines,rows=l.map(x=>({k:uid(),d:iso(S.split.d),c:x.c,a:x.a,n:x.n,w:S.split.w||0})),t=l.reduce((n,x)=>n+x.a,0);S.split=null;put(rows);hist.length=0;S.tab='today';draw(1);toast(`${l.length} amounts saved, ${e(t)}`)},
 sec(c){go('sec',c)},cat(c){if(S.pick!=null){S.split.lines[S.pick].c=c;S.pick=null;return toSplit()}openPad({kind:'add',c,title:c})},miss(v){S.missing=v;hist.length=0;go('add')},
-pay(id){let x=M().dues.find(y=>y[0]===id);if(/^credit card/i.test(id)&&!x[2])x=[x[0],x[1],repay().a,...x.slice(3)];openPad({kind:'pay',id,c:x[4]||x[1],n:x[4]?x[1]:'',plan:x[2],str:x[2]?x[2].toFixed(2):'',title:x[1],...(x[5].big||!x[2]?{edit:1}:{})})},
+pay(id){let x=M().dues.find(y=>y[0]===id);if(/^credit card/i.test(id)&&!x[2])x=[x[0],x[1],repay().a,...x.slice(3)];const b=billOf(id),v=b&&!oddBill(b,x[2])?b.a:x[2];openPad({kind:'pay',id,c:x[4]||x[1],n:x[4]?x[1]:'',plan:x[2],str:v?v.toFixed(2):'',title:x[1],...(x[5].big||!x[2]?{edit:1}:{})})},
 opened(){const p=S.pad;setTimeout(()=>{p.opened=1;if(S.pad===p)draw(1)},400)},change(){S.pad.edit=1;S.pad.fresh=1;draw(1)},
 income(id){const x=inc.find(y=>y[0]===id);openPad({kind:'income',id,c:x[4],plan:x[2],str:x[2].toFixed(2),title:x[1]})},
 extra(c){openPad({kind:'income',c,plan:null,title:c})},
@@ -647,7 +661,7 @@ save(){const p=S.pad,a=Math.round(+p.str*100)/100;let t;if(p.kind==='plan')retur
  if(p.kind==='big'){const n=p.n.replace(/\s+/g,' ').trim()||'Bigger purchase',rows=[{m:p.mi+1,c:'Optional',a,n}];change({op:'plan',rows},{op:'unplan',rows});hist.length=0;S.tab='plan';S.arg=p.mi;S.pad=null;draw(1);return toast(n+' planned for '+MN[p.mi])}
  if(p.kind==='edit'){const x=S.all.find(y=>y.id===p.id),was={...x.raw};change({op:'edit',was,a},{op:'edit',was:{...was,a},a:was.a});t='Changed to '+e(a)}
  else{put([{k:uid(),d:iso(p.d),c:p.c,a,n:p.n.replace(/\s+/g,' ').trim(),w:p.w?1:0}]);t=p.kind==='income'?`${e(a)} received`:p.kind==='pay'?`${p.title} paid, ${e(a)}`:`${e(a)} added to ${p.c}`}
- G={gap:S.missing?0:G.gap,checked:''};saveG();S.missing=null;S.acc=['',''];const pay=p.kind==='pay'&&hist.at(-1)?.[0]==='bills';hist.length=0;S.tab=pay?'bills':'today';S.pad=null;draw(1);toast(t);if(p.kind==='pay')fx(/^(Loan|If possible)$/.test(R.cats.find(x=>x.n===p.c)?.t)?'boss':'quest')},
+ G={gap:S.missing?0:G.gap,checked:''};saveG();S.missing=null;S.acc=['',''];const pay=p.kind==='pay'&&hist.at(-1)?.[0]==='bills';hist.length=0;S.tab=pay?'bills':'today';S.pad=null;draw(1);toast(t);if(p.kind==='pay')paidFx(p.c)},
 drop(){const x=S.all.find(y=>y.id===S.pad.id),w={...x.raw};change({op:'del',was:w},{op:'add',rows:[{k:uid(),d:w.d,c:w.c,a:w.a,n:w.n,w:w.w||0}]});hist.length=0;S.tab='today';S.pad=null;draw(1);toast('Entry deleted')},
 undo(){if(undo){const o=undo;undo=null;TO=null;if(o.op==='many')for(const w of o.list)change({op:'del',was:w});else change(o);draw()}}};
 // Two entries of the same kind on one day stay apart through their own key
