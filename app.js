@@ -495,7 +495,9 @@ check(){return `<div class="card"><p>The app expects <b>${e(bal())}</b> across y
 };
 const near=x=>{const n=x[3]-S.day;return n<0?['late',-n===1?'1 day late':-n+' days late']:n===0?['now','Today']:n<=3?['soon',n===1?'Tomorrow':'In '+n+' days']:['far','In '+n+' days']};
 const dueRow=x=>{const [k,w]=x[5].poss?['far','If possible']:near(x);return `<div class="due ${k}"><div><p class="b" ${x[5].big?'data-raw':''}>${esc(x[1])}</p><p>${x[2]?e(x[2])+', ':''}${dt(x[3])}</p></div><div class="end"><span class="pill">${w}</span><button class="btn s ${k==='far'?'q':''}" data-do="pay:${esc(x[0])}">Pay</button></div></div>`};
-function payCard(){return R.bank?`<a class="btn" data-do="opened" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${R.bank};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id='+R.bank)};end">Open the ${esc(R.bankName)} app</a>`:'<div class="card"><h3>How you pay</h3><p class="m">Pay it in your bank, then mark it here.</p></div>'}
+// Chrome opens an app only through a web address the app itself accepts. This is the bank's own "Open the Citadele app" address
+const BANKLINK={'lv.citadele.mobile':'www.citadele.lv/en/support/mobile-app/'};
+function payCard(){return R.bank?`<a class="btn" data-do="opened" href="intent://${BANKLINK[R.bank]||''}#Intent;scheme=https;package=${R.bank};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id='+R.bank)};end">Open the ${esc(R.bankName)} app</a>`:'<div class="card"><h3>How you pay</h3><p class="m">Pay it in your bank, then mark it here.</p></div>'}
 function diff(){const v=S.acc.map(x=>parseFloat(x.replace(',','.'))||0);if(!S.acc.some(Boolean))return '<p class="m">The difference shows here.</p>';const d=bal()-v[0]-v[1];return Math.abs(d)<.01?'<p class="b">It matches. Nothing is missing.</p><button class="btn" style="margin-top:12px" data-do="keep:0">Done</button>':`<p class="b">${d>0?`${e(d)} was spent but not entered.`:`${e(-d)} more in the bank than expected.`}</p>${d>0?`<button class="btn" style="margin-top:12px" data-do="miss:${d.toFixed(2)}">Add the missing amount</button>`:'<p class="m">An income or a wrong entry is the usual reason.</p>'}<button class="btn q" style="margin-top:10px" data-do="keep:${d.toFixed(2)}">Remind me on Today</button>`}
 function afford(v){if(!v)return '<p class="b">Type the price</p><p class="m">You see at once what it does to your days.</p>';const t=tight(v),n=need();if(t.per>=n)return `<p class="b">Yes, it fits</p><p class="m">You keep ${e(t.per)} a day until ${dt(t.d)}. Your plan needs about ${f(n)}.</p>`;
  let when=null;for(const k of flows().filter(x=>x.i).map(x=>x.d).sort((a,b)=>a-b)){const z=tight(v,k);if(z&&z.per>=n){when=[k,z];break}}
@@ -539,7 +541,7 @@ const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),un64=t=>Uint8Array.
 const seal=async o=>{const iv=crypto.getRandomValues(new Uint8Array(12)),d=await crypto.subtle.encrypt({name:'AES-GCM',iv},AES,new TextEncoder().encode(JSON.stringify(o)));return b64(iv)+'.'+b64(d)};
 const open=async t=>{const [i,d]=t.split('.');return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(i)},AES,un64(d))))};
 const db=(k,v)=>new Promise((ok,no)=>{const r=indexedDB.open('budget',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onerror=()=>no(r.error);r.onsuccess=()=>{const s=r.result.transaction('k',v===undefined?'readonly':'readwrite').objectStore('k'),q=v===undefined?s.get(k):s.put(v,k);q.onsuccess=()=>{ok(q.result);r.result.close()};q.onerror=()=>no(q.error)}});
-async function touch(cred,salt){return navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:un64(cred),transports:['internal']}],userVerification:'required',extensions:{prf:{eval:{first:un64(salt)}}}}})}
+async function touch(cred,salt,signal){return navigator.credentials.get({signal,publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:un64(cred),transports:['internal']}],userVerification:'required',extensions:{prf:{eval:{first:un64(salt)}}}}})}
 const fromPrf=async g=>{const s=g.getClientExtensionResults().prf?.results?.first;if(!s)return null;const h=await crypto.subtle.importKey('raw',s,'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:new TextEncoder().encode('budget app')},h,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])};
 function invite(){try{const j=JSON.parse(new TextDecoder().decode(un64(location.hash.slice(1).replace(/-/g,'+').replace(/_/g,'/'))));return /^https:\/\/script\.google\.com\//.test(j.u)&&j.k?j:null}catch{return null}}
 async function connect(){const j=invite();if(!j)return;S.msg='';try{
@@ -548,8 +550,12 @@ async function connect(){const j=invite();if(!j)return;S.msg='';try{
  if(!AES){AES=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await db('aes',AES)}
  K={u:j.u,k:j.k};L={n:j.n,l:j.l,cred,salt,strong,lang:'en',key:await seal(K)};keep();history.replaceState(null,'',location.pathname);await enter()}
  catch(x){S.msg=x.name==='NotAllowedError'?'The fingerprint was not confirmed. Try again.':'This phone could not set up the fingerprint lock. Open the page in Chrome and check that a screen lock is on.';draw(1)}}
-async function unlock(){S.msg='';try{const g=await touch(L.cred,L.salt);AES=L.strong?await fromPrf(g):await db('aes');K=await open(L.key);const b=P.querySelector('.fp');if(b&&!calm()){b.classList.add('ok');await new Promise(r=>setTimeout(r,400))}await enter()}
- catch(x){S.msg=x.name==='NotAllowedError'?'The fingerprint was not confirmed. Try again.':'The app could not be opened. Connect this phone again from the sheet.';draw(1)}}
+let ask=null,asked=0,waits=0;
+// quiet: the app asked by itself, so a cancelled or blocked prompt leaves the button and no error
+async function unlock(quiet){if(K)return;ask?.abort();const c=ask=new AbortController();S.msg='';try{const g=await touch(L.cred,L.salt,c.signal);if(ask!==c)return;ask=null;AES=L.strong?await fromPrf(g):await db('aes');K=await open(L.key);const b=P.querySelector('.fp');if(b&&!calm()){b.classList.add('ok');await new Promise(r=>setTimeout(r,400))}await enter()}
+ catch(x){if(ask&&ask!==c||c.signal.aborted)return;ask=null;S.msg=x.name==='NotAllowedError'?'The fingerprint was not confirmed. Try again.':'The app could not be opened. Connect this phone again from the sheet.';if(quiet===true&&x.name==='NotAllowedError')S.msg='';draw(1)}}
+// Ask for the fingerprint without a tap when the app opens or comes back. The phone allows it only once the page has focus
+function auto(){if(!L||K||ask||!S.locked||document.hidden||invite())return;if(document.hasFocus())unlock(true);else if(!waits){waits=1;addEventListener('focus',()=>{waits=0;auto()},{once:true})}}
 async function enter(){Q=L.q?await open(L.q):[];if(L.c){if(L.g)G=await open(L.g);R=await open(L.c);replay();build();S.locked=0}else S.wait=1;draw(1);await sync()}
 function lock(){K=AES=R=null;S.locked=1;S.pad=S.split=null;S.tab='today';hist.length=0;draw(1)}
 const store=async()=>{if(!AES)return;L.c=await seal({...R,log:R.base,extras:R.baseX,plan:R.baseP,base:undefined,baseX:undefined,baseP:undefined});L.q=Q.length?await seal(Q):null;keep()};
@@ -570,9 +576,11 @@ async function sync(){if(!K||busy){again=1;return}busy=1;again=0;const sent=Q.sl
   if(j.failed?.length)toast('One change was not saved, because the sheet was changed meanwhile',1)}
  catch(x){if(K===mine){net=Q.length?Q.length+' waiting':'Offline';if(S.wait){S.msg='The sheet did not answer. Check your connection and try again.';S.wait=0;lock()}show()}}
  finally{busy=0;if(again&&K)sync()}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(K){if(Date.now()-hid>12e4)lock();else sync()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){hid=Date.now();asked=!!ask}else if(K){if(Date.now()-hid>12e4){lock();auto()}else sync()}
+ // The prompt itself can hide the page for a moment. Asking again then would never end
+ else if(!asked||Date.now()-hid>3e4)auto()});
 addEventListener('online',()=>sync());
-addEventListener('hashchange',()=>{if(invite()){K=AES=R=null;S.locked=1;draw(1)}});
+addEventListener('hashchange',()=>{if(invite()){ask?.abort();ask=K=AES=R=null;S.locked=1;draw(1)}});
 const saved=()=>{store()};
 const A={
 rep(i){S.arg=+i;draw(1)},mon(i){S.arg=+i;draw(1)},fam(k){S.arg=k;draw()},scope(n){S.pad.all=+n;draw()},bigm(n){S.pad.mi+=+n;draw()},
@@ -612,6 +620,6 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-do]');if
 document.addEventListener('input',ev=>{const t=ev.target;if(t.id==='note')S.pad.n=t.value;if(t.id==='date'&&t.value){S.pad.d=rel(t.value);draw()}if(t.id==='extra'){S.extra=+t.value;const a=debt(0),b=debt(S.extra);document.getElementById('xv').textContent=S.extra+' €';document.getElementById('dOut').textContent=b.end;document.getElementById('dTx').textContent=debtTx(a,b)}if(t.id.startsWith('acc')){S.acc[+t.id[3]]=t.value;const q=document.getElementById('diff');q.innerHTML=diff();localise(q)}});
 document.addEventListener('keydown',ev=>{if(S.tab!=='pad'||S.locked||S.pad.kind==='pay'&&!S.pad.edit||ev.target.matches('input'))return;if(/^[0-9.,]$/.test(ev.key))A.key(ev.key===','?'.':ev.key);else if(ev.key==='Backspace')A.key('del')});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-S.lang=L?.lang;draw(1);
+S.lang=L?.lang;draw(1);auto();
 
 }
