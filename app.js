@@ -11,7 +11,10 @@ const rel=(iso)=>Date.parse(iso)/864e5-day0()+1;
 const iso=d=>new Date((day0()+d-1)*864e5).toISOString().slice(0,10);
 const partDays=(pay,L)=>String(pay).split(',').map(x=>+(x.match(/\d+\s*$/)||[L])[0]).map(d=>Math.min(d||L,L));
 // Payments of one income in a month: fixed amounts first, the open one gets the rest of the plan
-function incomes(mi,L){const o=[];for(const c of R.cats)if(c.t==='Income'){const plan=planAt(c.n,mi);if(!plan)continue;let q=R.parts.filter(x=>x.c===c.n).map(x=>({...x}));if(!q.length){const n=partDays(c.pay,L);q=n.map(d=>({d,a:n.length>1?plan/n.length:null}))}
+// An income without any day can come whenever: nothing asks for it and today's money waits for it to be entered. Only the forecasts count on it
+const anyDay=c=>c.t==='Income'&&!c.pay&&!R.parts.some(x=>x.c===c.n);
+const anyInc=mi=>R.cats.filter(anyDay).reduce((t,c)=>t+Math.max(0,planAt(c.n,mi)-(mi===M().mi?inMonth(c.n,mi):0)),0);
+function incomes(mi,L){const o=[];for(const c of R.cats)if(c.t==='Income'&&!anyDay(c)){const plan=planAt(c.n,mi);if(!plan)continue;let q=R.parts.filter(x=>x.c===c.n).map(x=>({...x}));if(!q.length){const n=partDays(c.pay,L);q=n.map(d=>({d,a:n.length>1?plan/n.length:null}))}
  const fix=q.reduce((t,x)=>t+(x.a||0),0),open=q.filter(x=>x.a==null);if(!open.length&&q.length)q[q.length-1].a+=plan-fix;for(const x of open)x.a=(plan-fix)/open.length;
  q.forEach(x=>{if(x.a>.004)o.push([c.n+'#'+x.d,c.n,Math.round(x.a*100)/100,Math.min(x.d,L),c.n])})}return o.sort((a,b)=>a[3]-b[3])}
 const planAt=(c,mi)=>mi>11?R.cats.find(x=>x.n===c)?.normal||0:R.plan[c]?.[mi]||0;
@@ -40,8 +43,8 @@ function byUse(){const w={};for(const x of S.all)if(!x.inc&&!x.b&&x.d<S.day)w[x.
 const billsOf=mi=>dues(mi).filter(x=>!x[4]);
 const big=mi=>R.extras.filter(x=>x.c==='Optional'&&x.m===mi+1);
 // Money left at the end of a month: this month's forecast, then the plan
-function endOf(mi){let b=bal();for(const x of inc)if(!isDone(x[0]))b+=x[2];for(const x of M().dues)if(!x[4]&&!isDone(x[0]))b-=x[2];for(const c in M().plan)b-=Math.max(0,cat(c).fc-spent(c));
- for(let i=M().mi+1;i<=mi;i++){for(const x of incomes(i,lenOf(i)))b+=x[2];for(const x of billsOf(i))b-=x[2];b-=sum(planOf(i))}return b}
+function endOf(mi){let b=bal()+anyInc(M().mi);for(const x of inc)if(!isDone(x[0]))b+=x[2];for(const x of M().dues)if(!x[4]&&!isDone(x[0]))b-=x[2];for(const c in M().plan)b-=Math.max(0,cat(c).fc-spent(c));
+ for(let i=M().mi+1;i<=mi;i++){b+=anyInc(i);for(const x of incomes(i,lenOf(i)))b+=x[2];for(const x of billsOf(i))b-=x[2];b-=sum(planOf(i))}return b}
 function family(yr){const ix=yr?[...Array(M().mi+1).keys()]:[M().mi],add=a=>ix.reduce((t,i)=>t+a[i],0);return{r:Object.entries(R.family.cats).map(([c,a])=>[c,add(a)]).filter(x=>x[1]>.004).sort((a,b)=>b[1]-a[1]),who:R.family.who.map(w=>({name:w.name,look:w.look,a:add(w.t)}))}}
 // What could go to the credit card in the first ten days: money the chosen sections left unspent last month.
 // Never more than the card owes, or than is free after the plan until the next income
