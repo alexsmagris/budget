@@ -2,7 +2,9 @@
 {
 const P=document.getElementById('phone');
 // ---- Data from the sheet. R is the last answer, S what the screen needs from it
-const DAILY='Daily',LIM='Limit',LIVE=[DAILY,LIM];
+const DAILY='Daily',LIM='Limit',GOAL='Goal',LIVE=[DAILY,LIM,GOAL];
+// A goal is no limit: it can be more or less in any month, so nothing warns about it and no total is compared with it
+const isGoal=c=>M().plan[c]?.[0]===GOAL;
 let S={tab:'today',locked:1,arg:null,pad:null,extra:0,acc:['','']},R=null,W={},inc=[],undo=null,timer;
 const day0=()=>Date.UTC(R.year,M().mi,1)/864e5;
 const rel=(iso)=>Date.parse(iso)/864e5-day0()+1;
@@ -32,7 +34,7 @@ const bigInc=()=>inc.reduce((t,x)=>t+x[2],0)/4;
 function planOf(mi){const o={};for(const c in M().plan)o[c]=planAt(c,mi);return o}
 const sum=o=>Object.values(o).reduce((t,x)=>t+x,0);
 const inMonth=(c,mi)=>R.log.filter(x=>x.c===c&&+x.d.slice(5,7)===mi+1).reduce((t,x)=>t+x.a,0);
-function monthOf(mi){const pl=planOf(mi);return{pl,ac:mi<=M().mi?Object.fromEntries(Object.keys(pl).map(c=>[c,inMonth(c,mi)])):null}}
+function monthOf(mi){const pl=planOf(mi);for(const c in pl)if(isGoal(c))delete pl[c];return{pl,ac:mi<=M().mi?Object.fromEntries(Object.keys(pl).map(c=>[c,inMonth(c,mi)])):null}}
 // Sections by use: each entry counts, older ones count less. Today's entries wait until tomorrow, so buttons don't jump
 function byUse(){const w={};for(const x of S.all)if(!x.inc&&!x.b&&x.d<S.day)w[x.c]=(w[x.c]||0)+.5**((S.day-x.d)/14);return Object.keys(M().plan).sort((a,b)=>(w[b]||0)-(w[a]||0))}
 const billsOf=mi=>dues(mi).filter(x=>!x[4]);
@@ -119,6 +121,11 @@ const LV={
 "Everything you entered, newest first":"Viss, ko ievadīji, jaunākais augšā",
 "Nothing entered this month.":"Šajā mēnesī nekas nav ievadīts.",
 "Tap again to delete":"Pieskaries vēlreiz, lai dzēstu",
+"A goal, not a limit":"Mērķis, nevis ierobežojums",
+"Goal {n}, can be more or less":"Mērķis $1, var būt vairāk vai mazāk",
+"Goal {n}":"Mērķis $1",
+"this month":"šomēnes",
+"Goals are not counted either.":"Arī mērķi nav iekļauti.",
 "Automatic":"Automātiski",
 "Did it go out?":"Vai noņemts?",
 "Yes":"Jā",
@@ -452,7 +459,7 @@ const bal=()=>R.start+S.all.reduce((t,x)=>t+(x.inc?x.a:x.raw.w?0:-x.a),0);
 const isDone=id=>S.log.some(x=>x.b===id);
 const spent=c=>S.log.filter(x=>x.c===c&&!x.inc).reduce((t,x)=>t+x.a,0);
 // What still comes and goes: this month, then next month up to its first larger income
-function flows(){const L=M().days,o=[];for(const x of M().dues)if(!isDone(x[0]))o.push({d:x[3],a:-x[2]});for(const x of inc)if(!isDone(x[0]))o.push({d:Math.max(x[3],S.day),a:x[2],i:x[1]});
+function flows(){const L=M().days,o=[];for(const x of M().dues)if(!isDone(x[0]))o.push({d:x[3],a:-x[2]});for(const c in M().plan)if(isGoal(c)&&M().plan[c][1]>spent(c))o.push({d:S.day,a:spent(c)-M().plan[c][1]});for(const x of inc)if(!isDone(x[0]))o.push({d:Math.max(x[3],S.day),a:x[2],i:x[1]});
  const mi=M().mi+1,nx=incomes(mi,lenOf(mi)),end=(nx.find(x=>x[2]>=nx.reduce((t,y)=>t+y[2],0)/4)||[0,0,0,31])[3];
  for(const x of dues(mi))if(x[3]<end)o.push({d:L+x[3],a:-x[2]});for(const x of nx)if(x[3]<=end)o.push({d:L+x[3],a:x[2],i:x[1]});return o}
 // Money per day for the tightest stretch: the lowest of every wait until a coming income
@@ -463,7 +470,7 @@ const need=()=>Object.values(M().plan).filter(x=>x[0]===DAILY).reduce((t,x)=>t+x
 // Today's money: an equal share for each day since the last larger income, minus what was really spent, so unspent money adds up
 const lastPay=()=>{const m=S.all.filter(x=>x.inc&&x.a>=bigInc()&&x.d<=S.day).map(x=>x.d);return Math.max(1-M().mi*31-31,m.length?Math.max(...m):Date.UTC(R.year,0,1)/864e5-day0()+1)};
 // Card purchases count in their section, but the money is still on the account
-const everyday=x=>!x.inc&&!x.b&&!x.raw.w&&M().plan[x.c];
+const everyday=x=>!x.inc&&!x.b&&!x.raw.w&&M().plan[x.c]&&!isGoal(x.c);
 function today(){const wait=inc.some(x=>!isDone(x[0])&&x[3]<=S.day),since=wait?S.day:lastPay(),t=tight();
  const u=(a,b)=>S.all.filter(x=>everyday(x)&&x.d>=a&&x.d<=b).reduce((n,x)=>n+x.a,0),all=u(since,S.day),before=u(since,S.day-1);
  const day=(t.total+all)/(t.d-since),carry=day*(S.day-since)-before,left=Math.min(day+carry-(all-before),t.total);
@@ -472,7 +479,7 @@ function used(){const since=lastPay(),u=S.all.filter(x=>everyday(x)&&x.d>=since)
 function cat(c,add=0){const [t,plan]=M().plan[c],L=M().days,s=spent(c)+add,Z=R.learned?.[c]||{},K=Z.k??R.steady,H=Z.h??plan,B=R.block[c];let fc=Math.max(s,plan),st='ok',tx='On track';
  if(t===DAILY)fc=s+(s+K*H/L)/(S.day+K)*(L-S.day);
  if(B&&plan){const last=add||S.log.filter(x=>x.c===c).at(-1)?.a||0;fc=(s-last/2+K*H/L)/(S.day+K)*L;const next=Math.ceil((s+B)/(plan/L));if(s<=plan)tx=next>L?'No room for another block this month':next<=S.day?'Room for a block now':'Next block fits on '+next+' '+M().name;fc=Math.max(fc,s);if(s<=plan&&s-last>plan/L*(S.day+1)){st='near';tx='Buying faster than planned'}}
- if(s>plan+.004){st='over';tx=e(s-plan)+' over'}else if(fc>plan*(1+R.warn)&&!B){st='near';tx='Heading for '+f(fc)}else if(plan&&s/plan>=.8&&t===DAILY){st='near';tx=Math.round(s/plan*100)+'% used'}
+ if(t===GOAL)tx='A goal, not a limit';else if(s>plan+.004){st='over';tx=e(s-plan)+' over'}else if(fc>plan*(1+R.warn)&&!B){st='near';tx='Heading for '+f(fc)}else if(plan&&s/plan>=.8&&t===DAILY){st='near';tx=Math.round(s/plan*100)+'% used'}
  return{t,plan,s,fc,st,tx}}
 const bar=(v,cls='',mark)=>`<div class="bar"><i class="${cls==='ok'?'':cls}" style="width:${Math.min(100,Math.max(0,v*100))}%"></i>${mark!=null?`<u style="left:${mark*100}%"></u>`:''}</div>`;
 const IC={today:'M4 11l8-7 8 7v9H4z',month:'M5 20V10M12 20V4M19 20v-7',bills:'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',more:'M5 12h.01M12 12h.01M19 12h.01',plus:'M12 5v14M5 12h14',back:'M15 5l-7 7 7 7',bow:'M12 11C8 4 2 5 3 10s6 4 9 1c3 3 8 4 9-1s-5-6-9 1M12 11c-1 4-3 7-6 9M12 11c1 4 3 7 6 9',fwd:'M9 5l7 7-7 7',cam:'M4 8h3l2-3h6l2 3h3v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7',finger:'M6 11a6 6 0 0112 0v3M9 20c1-2 1-5 1-8a2 2 0 014 0c0 4 0 6-1 9M6 15v2M18 18l-.5 2M4 7a10 10 0 0116 0'};
@@ -492,11 +499,11 @@ today(){const t=tight(),u=used();const w=Object.keys(M().plan).map(c=>[c,cat(c)]
  ${w.length?`<div class="card"><h3>Worth a look</h3>${w.map(([c,x])=>`<button class="sec" data-do="sec:${c}"><span class="sp"><span class="b">${c}</span><span class="${x.st==='over'?'bad b':''}">${x.tx}</span></span><span class="m">${f(x.s)} of ${f(x.plan)} spent, day ${S.day} of ${M().days}</span></button>`).join('')}</div>`:''}
  ${tips().map(([c,t])=>`<div class="card"><h3>${c}</h3><p data-raw>${esc(t)}</p></div>`).join('')}${quiet()>=4?`<p class="m" style="padding:0 4px">Nothing entered for ${quiet()} days. If something is missing, the forecast is too low.</p>`:''}
  <button class="card" data-do="go:check"><span class="sp"><span>On the account</span><span class="b">${e(bal())}</span></span><span class="m">${G.checked?'Matches your bank, checked '+dt(rel(G.checked)):R.account+'. Tap to compare with your bank'}</span>${R.card?`<span class="sp" style="margin-top:10px"><span>Used on the credit card</span><span class="b">${e(cardUsed())}</span></span>${R.card.rate&&cardUsed()>0?`<span class="m">Interest, estimate: ${e(cardUsed()*R.card.rate/12)} a month</span>`:''}`:''}</button>${repay().a>=5?`<div class="card"><h3>You could pay ${e(repay().a)} off the card</h3><p class="m">This stayed unspent in ${R.card.spare.join(', ')} in ${MN[repay().mi]}. It leaves enough for your plan until the next income.</p><button class="btn" style="margin-top:12px" data-do="pay:Credit card repayment">Pay off the card</button></div>`:''}`},
-month(){const r=Object.keys(M().plan).filter(c=>M().plan[c][1]||spent(c)),tot=r.reduce((t,c)=>t+spent(c),0),pl=r.reduce((t,c)=>t+M().plan[c][1],0),fc=r.reduce((t,c)=>t+cat(c).fc,0);
- return `<div class="card"><p class="b">Heading for</p><p class="num big" style="font-size:44px;margin:6px 0">${e(fc)}</p><p class="m">${fc>pl?`<span class="bad b">${e(fc-pl)} over</span> the plan of ${e(pl)}`:`${e(pl-fc)} under the plan of ${e(pl)}`}. Spent so far: ${e(tot)}. Bills and loans are not counted here.</p></div>
- <div class="card"><h3>Sections</h3><p class="m">The dark mark is where today should be.</p>${r.map(c=>{const x=cat(c);return `<button class="sec" data-do="sec:${c}"><span class="sp"><span class="b">${c}</span><span>${f(x.s)} <span class="m">of ${f(x.plan)}</span></span></span>${bar(x.plan?x.s/x.plan:1,x.st,x.t===DAILY?S.day/M().days:null)}<span class="m ${x.st==='over'?'bad':''}">${x.tx}</span></button>`}).join('')}</div>`},
+month(){const r=Object.keys(M().plan).filter(c=>M().plan[c][1]||spent(c)),q=r.filter(c=>!isGoal(c)),tot=q.reduce((t,c)=>t+spent(c),0),pl=q.reduce((t,c)=>t+M().plan[c][1],0),fc=q.reduce((t,c)=>t+cat(c).fc,0);
+ return `<div class="card"><p class="b">Heading for</p><p class="num big" style="font-size:44px;margin:6px 0">${e(fc)}</p><p class="m">${fc>pl?`<span class="bad b">${e(fc-pl)} over</span> the plan of ${e(pl)}`:`${e(pl-fc)} under the plan of ${e(pl)}`}. Spent so far: ${e(tot)}. Bills and loans are not counted here.${q.length<r.length?' Goals are not counted either.':''}</p></div>
+ <div class="card"><h3>Sections</h3><p class="m">The dark mark is where today should be.</p>${r.map(c=>{const x=cat(c);return `<button class="sec" data-do="sec:${c}"><span class="sp"><span class="b">${c}</span><span>${f(x.s)} <span class="m">of ${f(x.plan)}</span></span></span>${x.t===GOAL?'':bar(x.plan?x.s/x.plan:1,x.st,x.t===DAILY?S.day/M().days:null)}<span class="m ${x.st==='over'?'bad':''}">${x.tx}</span></button>`}).join('')}</div>`},
 sec(){const c=S.arg,x=cat(c),l=S.log.filter(y=>y.c===c).sort((a,b)=>b.d-a.d||b.id-a.id);
- return `<div class="card"><div class="sp"><p class="num" style="font-size:40px;font-weight:700">${e(x.plan-x.s)}</p><span class="m">left</span></div>${bar(x.plan?x.s/x.plan:1,x.st,x.t===DAILY?S.day/M().days:null)}<p style="margin-top:10px" class="${x.st==='over'?'bad b':'b'}">${x.tx}</p><p class="m">${f(x.s)} spent of ${f(x.plan)}</p>${R.block[c]?'<p class="m" style="margin-top:6px">Your latest buy is spread over the coming days, so one block does not count as overspending.</p>':''}</div>
+ return `<div class="card"><div class="sp"><p class="num" style="font-size:40px;font-weight:700">${e(x.t===GOAL?x.s:x.plan-x.s)}</p><span class="m">${x.t===GOAL?'this month':'left'}</span></div>${x.t===GOAL?'':bar(x.plan?x.s/x.plan:1,x.st,x.t===DAILY?S.day/M().days:null)}<p style="margin-top:10px" class="${x.st==='over'?'bad b':'b'}">${x.tx}</p><p class="m">${x.t===GOAL?`Goal ${f(x.plan)}, can be more or less`:`${f(x.s)} spent of ${f(x.plan)}`}</p>${R.block[c]?'<p class="m" style="margin-top:6px">Your latest buy is spread over the coming days, so one block does not count as overspending.</p>':''}</div>
  ${x.t===DAILY?`<div class="card"><h3>Spent against plan</h3>${line(c,x)}</div>`:''}
  <button class="btn" data-do="cat:${c}">Add to ${c}</button>
  <div class="card"><h3>Entries</h3>${l.length?l.map(y=>`<button class="row" data-do="edit:${y.id}"><div><p ${y.n?'data-raw':''}>${esc(y.n||c)}</p><p class="m">${dt(y.d)}</p></div><span class="b">${e(y.a)}</span></button>`).join(''):'<p class="m">Nothing yet this month.</p>'}</div>`},
@@ -508,7 +515,7 @@ more(){const r=[['log','Entry log','Everything you entered, newest first'],['aff
  return `<div class="card">${r.map(x=>`<button class="row" data-do="go:${x[0]}"><div><p class="b">${x[1]}</p><p class="m">${x[2]}</p></div></button>`).join('')}</div><div class="card"><p class="m">Connected sheet</p><p class="b" data-raw>${esc(R.sheet)}</p></div>${pink()?`<div class="card"><h3>Language</h3><div class="chips" data-raw><button data-do="lang:en" aria-pressed="${S.lang!=='lv'}">English</button><button data-do="lang:lv" aria-pressed="${S.lang==='lv'}">Latviešu</button></div></div>`:''}${navigator.vibrate?`<div class="card"><h3>Vibration</h3><div class="chips">${[[1,'On'],[0,'Off']].map(([v,t])=>`<button data-do="buzz:${v}" aria-pressed="${(L.buzz!==0)===!!v}">${t}</button>`).join('')}</div></div>`:''}${help(1)}<button class="btn q" data-do="lock">Lock the app</button><button class="btn q" data-do="leave">Disconnect this phone</button>`},
 leave(){return `<div class="card"><h3>Disconnect this phone?</h3><p>Your budget stays in the sheet. To use the app here again, scan a new code.</p>${Q.length?`<p class="bad b" style="margin-top:8px">${Q.length} changes are not saved yet and will be lost.</p>`:''}</div><button class="btn" data-do="forget">Yes, disconnect</button><button class="btn q" data-do="back">No, go back</button>`},
 income(){return `<p class="b" style="padding:2px 4px">Which income is it?</p><div class="tiles">${R.cats.filter(c=>c.t==='Income').map(c=>`<button data-do="extra:${esc(c.n)}"><b>${esc(c.n)}</b></button>`).join('')}</div>`},
-add(){return `<p class="b" style="padding:2px 4px">${S.pick!=null?'Which section is right?':S.split?'What was the next part for?':'What was it for?'}</p>${[[0,4,'Used most'],[4,99,'Used less often']].map(([a,z,t])=>`<p class="m" style="padding:0 4px">${t}</p><div class="tiles">${byUse().slice(a,z).map(c=>{const x=cat(c);return `<button data-do="cat:${c}"><b>${c}</b><span class="m ${x.st==='over'?'bad':''}">${x.plan-x.s<-.004?f(x.s-x.plan)+' over':f(x.plan-x.s)+' left'}</span>${bar(x.plan?x.s/x.plan:x.s?1:0,x.st)}</button>`}).join('')}</div>`).join('')}`},
+add(){return `<p class="b" style="padding:2px 4px">${S.pick!=null?'Which section is right?':S.split?'What was the next part for?':'What was it for?'}</p>${[[0,4,'Used most'],[4,99,'Used less often']].map(([a,z,t])=>`<p class="m" style="padding:0 4px">${t}</p><div class="tiles">${byUse().slice(a,z).map(c=>{const x=cat(c);return `<button data-do="cat:${c}"><b>${c}</b><span class="m ${x.st==='over'?'bad':''}">${x.t===GOAL?'Goal '+f(x.plan):x.plan-x.s<-.004?f(x.s-x.plan)+' over':f(x.plan-x.s)+' left'}</span>${x.t===GOAL?'':bar(x.plan?x.s/x.plan:x.s?1:0,x.st)}</button>`}).join('')}</div>`).join('')}`},
 confirm(){const p=S.pad,v=+p.str;return `<div class="card"><h3>Change the plan?</h3><p class="sp"><span>${p.title}</span><span class="b">${e(p.plan)} → ${e(v)}</span></p><p class="sp"><span>For</span><span class="b">${p.all?MN[p.mi]+' to December':'only '+MN[p.mi]}</span></p>${p.all?`<p class="sp"><span>Each month</span><span class="b">${v>p.plan?'+':'−'}${e(Math.abs(v-p.plan))}</span></p>`:''}<p class="m" style="margin-top:8px">This changes the sheet. You can undo it right after.</p></div><button class="btn" data-do="saveplan">Yes, change it</button><button class="btn q" data-do="back">No, go back</button>`},
 split(){const l=S.split.lines,t=l.reduce((n,x)=>n+x.a,0),ask=l.some(x=>!x.c);return `${S.split.total?`<div class="card"><p class="b">Check before saving</p><p class="m">Tap a section or an amount to change it.</p></div>`:''}
  <div class="card">${l.map((x,i)=>`<div class="row"><button style="flex:1" data-do="pick:${i}"><span class="b ${x.c?'':'bad'}">${x.c||'Choose a section'}</span>${x.n?`<br><span class="m" data-raw>${esc(x.n)}</span>`:''}</button><button class="b" style="padding:0 0 0 12px" data-do="line:${i}">${e(x.a)}</button></div>`).join('')}<div class="row"><div class="b">Total</div><span class="num" style="font-size:22px;font-weight:700">${e(t)}</span></div>${S.split.total?`<p class="m ${Math.abs(t-S.split.total)<.005?'':'bad'}">${Math.abs(t-S.split.total)<.005?'Matches the receipt total':`The receipt says ${e(S.split.total)}`}</p>`:''}</div>
